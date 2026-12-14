@@ -67,4 +67,603 @@
       margin-bottom: 4px;
     }
     .control-label span:last-child { font-weight: bold; color: var(--accent); }
-    input[type="range"] { width: 100%; cursor: pointer
+    input[type="range"] { width: 100%; cursor: pointer; }
+    .btn-row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+    button {
+      background: #334155;
+      color: var(--text);
+      border: 1px solid #475569;
+      padding: 6px 10px;
+      border-radius: 6px;
+      font-size: 0.8rem;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    button:hover { background: #475569; }
+    button.primary { background: #0284c7; border-color: #0369a1; font-weight: 600; }
+    button.primary:hover { background: #0369a1; }
+    button.danger { background: #dc2626; border-color: #b91c1c; }
+    button.success { background: #16a34a; border-color: #15803d; }
+    .canvas-wrap {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    canvas#tubeCanvas {
+      background: #0b1120;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      cursor: ns-resize;
+    }
+    .metrics-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .metric-box {
+      background: #0f172a;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 8px;
+    }
+    .metric-box small { display: block; font-size: 0.72rem; color: var(--muted); }
+    .metric-box strong { font-size: 0.95rem; color: var(--text); }
+    .chart-box { height: 260px; margin-bottom: 14px; }
+    .mode-switch {
+      display: flex;
+      background: #0f172a;
+      border-radius: 6px;
+      padding: 3px;
+      margin-bottom: 12px;
+      border: 1px solid var(--border);
+    }
+    .mode-switch button {
+      flex: 1;
+      border: none;
+      background: transparent;
+    }
+    .mode-switch button.active {
+      background: var(--accent);
+      color: #0f172a;
+      font-weight: bold;
+    }
+    .hint { font-size: 0.78rem; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>Simulasi Sistem Kendali Ketinggian Bola Berbasis PID</h1>
+    <p>Tabung Udara 50 cm • Blower Keong 12V 3A • MOSFET Driver • Sensor Ultrasonik (Kelompok 4)</p>
+  </div>
+  <div class="btn-row" style="margin:0;">
+    <button id="btnPause" class="primary">Jeda</button>
+    <button id="btnReset">Reset Posisi</button>
+    <button id="btnDisturb" class="warning">Beri Gangguan Udara</button>
+    <button id="btnExport" class="success">Export CSV (Laporan)</button>
+  </div>
+</header>
+
+<div class="grid">
+  <!-- KOLOM KIRI: VISUALISASI PLANT -->
+  <div class="card canvas-wrap">
+    <h2>Plant Tabung Udara (0 - 50 cm)</h2>
+    <canvas id="tubeCanvas" width="270" height="440"></canvas>
+    <p class="hint">Tip: Klik atau geser garis merah (Setpoint) langsung pada tabung untuk menguji respon transien.</p>
+  </div>
+
+  <!-- KOLOM TENGAH: SERIAL PLOTTER & ANALISIS TRANSIEN -->
+  <div class="card">
+    <h2>Arduino Serial Plotter (Real-Time)</h2>
+    <div class="chart-box">
+      <canvas id="heightChart"></canvas>
+    </div>
+    <div class="chart-box" style="height: 190px; margin-bottom: 0;">
+      <canvas id="pwmChart"></canvas>
+    </div>
+  </div>
+
+  <!-- KOLOM KANAN: KONTROL PID, OPEN-LOOP & METRIK -->
+  <div class="card">
+    <h2>Panel Kendali & Tuning</h2>
+    
+    <div class="mode-switch">
+      <button id="modeClosed" class="active">Closed-Loop (PID)</button>
+      <button id="modeOpen">Open-Loop (PWM Manual)</button>
+    </div>
+
+    <!-- KONTROL CLOSED LOOP -->
+    <div id="closedControls">
+      <div class="btn-row">
+        <button onclick="applyPreset(8.5, 0.0, 0.2)">P-Only (Osilasi)</button>
+        <button onclick="applyPreset(6.0, 2.2, 1.0)">Underdamped</button>
+        <button onclick="applyPreset(4.2, 1.8, 2.6)" class="primary">Optimal (Stabil)</button>
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>Setpoint Ketinggian</span><span id="valSp">25.0 cm</span></div>
+        <input type="range" id="slSp" min="5" max="45" step="0.5" value="25">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>Kp (Proportional)</span><span id="valKp">4.20</span></div>
+        <input type="range" id="slKp" min="0" max="15" step="0.1" value="4.2">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>Ki (Integral)</span><span id="valKi">1.80</span></div>
+        <input type="range" id="slKi" min="0" max="8" step="0.1" value="1.8">
+      </div>
+
+      <div class="control-group">
+        <div class="control-label"><span>Kd (Derivative)</span><span id="valKd">2.60</span></div>
+        <input type="range" id="slKd" min="0" max="8" step="0.1" value="2.6">
+      </div>
+    </div>
+
+    <!-- KONTROL OPEN LOOP (UNTUK BAB 3.2.1) -->
+    <div id="openControls" style="display:none;">
+      <div class="btn-row">
+        <button onclick="setDuty(10)">10%</button>
+        <button onclick="setDuty(20)">20%</button>
+        <button onclick="setDuty(50)">50%</button>
+        <button onclick="setDuty(70)">70%</button>
+      </div>
+      <div class="control-group">
+        <div class="control-label"><span>Duty Cycle PWM</span><span id="valDuty">50%</span></div>
+        <input type="range" id="slDuty" min="0" max="100" step="1" value="50">
+      </div>
+      <p class="hint">Gunakan mode Open-Loop untuk mengisi tabel pengujian Motor DC (Bab 3.2.1).</p>
+    </div>
+
+    <h2 style="margin-top:14px;">Metrik Transien & Aktuator (12V 3A)</h2>
+    <div class="metrics-grid">
+      <div class="metric-box"><small>Posisi Bola (Sensor)</small><strong id="mPos">0.0 cm</strong></div>
+      <div class="metric-box"><small>Steady-State Error</small><strong id="mSse">0.00 cm</strong></div>
+      <div class="metric-box"><small>Delay Time (Td)</small><strong id="mTd">-</strong></div>
+      <div class="metric-box"><small>Rise Time (Tr)</small><strong id="mTr">-</strong></div>
+      <div class="metric-box"><small>Peak Time (Tp) & %OS</small><strong id="mTp">-</strong></div>
+      <div class="metric-box"><small>Settling Time (Ts ±2%)</small><strong id="mTs">-</strong></div>
+      <div class="metric-box"><small>Tegangan & Arus Blower</small><strong id="mElec">0.0V / 0.00A</strong></div>
+      <div class="metric-box"><small>Estimasi Kecepatan</small><strong id="mRpm">0 RPM</strong></div>
+    </div>
+  </div>
+</div>
+
+<script>
+  // --- PARAMETER FISIKA PLANT ---
+  const TUBE_HEIGHT = 50.0; // cm
+  const GRAVITY = 980.0;    // cm/s^2
+  const DRAG_COEFF = 1.85;  // redaman aerodinamis bola pingpong
+  const MAX_ACCEL = 1950.0; // dorongan maksimal blower 12V 3A pada PWM 100%
+
+  // --- VARIABEL STATE ---
+  let pos = 0.0;            // cm dari bawah
+  let vel = 0.0;            // cm/s
+  let setpoint = 25.0;      // cm
+  let kp = 4.2, ki = 1.8, kd = 2.6;
+  let integral = 0.0;
+  let prevError = 0.0;
+  let pwmOut = 0;
+  let fanAngle = 0;
+  let pulseOffset = 0;
+  let simTime = 0;
+  let paused = false;
+  let isOpenLoop = false;
+  let manualDuty = 50;
+  let disturbanceVel = 0;
+
+  // --- VARIABEL PENGUKURAN TRANSIEN ---
+  let stepStartTime = 0;
+  let stepStartPos = 0;
+  let stepTarget = 25.0;
+  let tdRecorded = null, trRecorded = null, tpRecorded = null, tsRecorded = null;
+  let maxPeakPos = 0;
+  let settleTimer = 0;
+
+  // --- LOG DATA UNTUK CSV ---
+  let csvLogs = ["Waktu(s),Setpoint(cm),Tinggi_Bola(cm),Error(cm),PWM(0-255),Duty_Cycle(%),Tegangan(V),Arus(A),RPM"];
+
+  // --- INISIALISASI CHART.JS ---
+  const maxPoints = 150;
+  const heightChart = new Chart(document.getElementById('heightChart'), {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [
+        { label: 'Setpoint (cm)', data: [], borderColor: '#ef4444', borderDash: [5,5], borderWidth: 2, pointRadius: 0 },
+        { label: 'Output Sensor (cm)', data: [], borderColor: '#38bdf8', borderWidth: 2.5, pointRadius: 0, tension: 0.2 }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      scales: {
+        x: { display: false },
+        y: { min: 0, max: 50, grid: { color: '#334155' }, ticks: { color: '#94a3b8' } }
+      },
+      plugins: { legend: { labels: { color: '#f8fafc' } } }
+    }
+  });
+
+  const pwmChart = new Chart(document.getElementById('pwmChart'), {
+    type: 'line',
+    data: {
+      labels: [],
+      datasets: [
+        { label: 'Sinyal Kendali PWM (0-255)', data: [], borderColor: '#22c55e', borderWidth: 2, pointRadius: 0, fill: true, backgroundColor: 'rgba(34,197,94,0.1)' }
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: false,
+      scales: {
+        x: { display: false },
+        y: { min: 0, max: 255, grid: { color: '#334155' }, ticks: { color: '#94a3b8' } }
+      },
+      plugins: { legend: { labels: { color: '#f8fafc' } } }
+    }
+  });
+
+  // --- RESET TRACKING TRANSIEN & REDUKSI INTEGRAL SAAT SETPOINT BERUBAH ---
+  function startStepMeasurement(newSp) {
+    stepStartTime = simTime;
+    stepStartPos = pos;
+    stepTarget = newSp;
+    tdRecorded = null;
+    trRecorded = null;
+    tpRecorded = null;
+    tsRecorded = null;
+    maxPeakPos = pos;
+    settleTimer = 0;
+    // Redam akumulasi integral agar perpindahan setpoint turun tidak tertahan PWM tinggi
+    integral *= 0.25;
+  }
+
+  function updateTransientMetrics() {
+    const delta = stepTarget - stepStartPos;
+    if (Math.abs(delta) < 1.0) return;
+
+    const elapsed = simTime - stepStartTime;
+    const progress = (pos - stepStartPos) / delta;
+
+    if (tdRecorded === null && progress >= 0.5) tdRecorded = elapsed;
+    if (trRecorded === null && progress >= 0.9) trRecorded = elapsed;
+
+    if ((delta > 0 && pos > maxPeakPos) || (delta < 0 && pos < maxPeakPos)) {
+      maxPeakPos = pos;
+      if (progress > 1.0) tpRecorded = elapsed;
+    }
+
+    const band = Math.max(0.5, Math.abs(delta) * 0.02);
+    if (Math.abs(stepTarget - pos) <= band && Math.abs(vel) < 1.5) {
+      settleTimer += 0.02;
+      if (settleTimer >= 0.5 && tsRecorded === null) {
+        tsRecorded = elapsed - 0.5;
+      }
+    } else {
+      settleTimer = 0;
+      tsRecorded = null;
+    }
+  }
+
+  // --- LOOP SIMULASI FISIKA & PID ---
+  const dt = 0.02; // 50 Hz sampling rate
+  let chartTick = 0;
+
+  function stepSimulation() {
+    if (!paused) {
+      simTime += dt;
+
+      if (isOpenLoop) {
+        pwmOut = Math.round((manualDuty / 100) * 255);
+      } else {
+        const error = setpoint - pos;
+        integral += error * dt;
+        integral = Math.max(-40, Math.min(40, integral));
+        const derivative = (error - prevError) / dt;
+        prevError = error;
+
+        // Feedforward adaptif terhadap setpoint: setpoint rendah -> PWM dasar lebih rendah
+        const spRatio = Math.max(0, Math.min(1, setpoint / TUBE_HEIGHT));
+        const baseHoverPwm = 55 + (spRatio * 105); // ~65 saat 5cm, ~107 saat 25cm, ~149 saat 45cm
+
+        let u = baseHoverPwm + (kp * error) + (ki * integral) + (kd * derivative);
+        pwmOut = Math.max(0, Math.min(255, Math.round(u)));
+      }
+
+      // Dinamika motor DC & aliran udara
+      const dutyRatio = pwmOut / 255.0;
+      const airThrust = Math.pow(dutyRatio, 1.35) * MAX_ACCEL;
+      const accel = airThrust - GRAVITY - (DRAG_COEFF * vel) + disturbanceVel;
+      disturbanceVel *= 0.85;
+
+      vel += accel * dt;
+      pos += vel * dt;
+
+      // Batas fisik bawah & atas tabung 50 cm
+      if (pos < 0) {
+        pos = 0;
+        if (vel < 0) vel = -vel * 0.25;
+      } else if (pos > TUBE_HEIGHT) {
+        pos = TUBE_HEIGHT;
+        if (vel > 0) vel = -vel * 0.25;
+      }
+
+      updateTransientMetrics();
+
+      // Update UI & Grafik tiap 3 frame (~16 Hz)
+      chartTick++;
+      if (chartTick % 3 === 0) {
+        const dutyPct = (dutyRatio * 100);
+        const voltage = dutyRatio * 12.0;
+        const current = dutyRatio * 3.0;
+        const rpm = Math.round(dutyRatio * 4200);
+        const sse = Math.abs(setpoint - pos);
+
+        document.getElementById('mPos').textContent = pos.toFixed(1) + ' cm';
+        document.getElementById('mSse').textContent = isOpenLoop ? '-' : sse.toFixed(2) + ' cm';
+        document.getElementById('mTd').textContent = tdRecorded ? tdRecorded.toFixed(2) + ' s' : '...';
+        document.getElementById('mTr').textContent = trRecorded ? trRecorded.toFixed(2) + ' s' : '...';
+
+        let osPct = 0;
+        const stepAmp = stepTarget - stepStartPos;
+        if (Math.abs(stepAmp) > 1) {
+          osPct = Math.max(0, ((maxPeakPos - stepTarget) / stepAmp) * 100);
+        }
+        document.getElementById('mTp').textContent = tpRecorded ? `${tpRecorded.toFixed(2)}s (${osPct.toFixed(1)}%)` : `0.0%`;
+        document.getElementById('mTs').textContent = tsRecorded ? tsRecorded.toFixed(2) + ' s' : '...';
+        document.getElementById('mElec').textContent = `${voltage.toFixed(1)}V / ${current.toFixed(2)}A`;
+        document.getElementById('mRpm').textContent = `${rpm} RPM`;
+
+        heightChart.data.labels.push(simTime.toFixed(1));
+        heightChart.data.datasets[0].data.push(isOpenLoop ? null : setpoint);
+        heightChart.data.datasets[1].data.push(pos);
+
+        pwmChart.data.labels.push(simTime.toFixed(1));
+        pwmChart.data.datasets[0].data.push(pwmOut);
+
+        if (heightChart.data.labels.length > maxPoints) {
+          heightChart.data.labels.shift();
+          heightChart.data.datasets[0].data.shift();
+          heightChart.data.datasets[1].data.shift();
+          pwmChart.data.labels.shift();
+          pwmChart.data.datasets[0].data.shift();
+        }
+        heightChart.update();
+        pwmChart.update();
+
+        csvLogs.push(`${simTime.toFixed(2)},${setpoint.toFixed(1)},${pos.toFixed(2)},${sse.toFixed(2)},${pwmOut},${dutyPct.toFixed(1)},${voltage.toFixed(2)},${current.toFixed(2)},${rpm}`);
+      }
+    }
+
+    drawTube();
+    requestAnimationFrame(stepSimulation);
+  }
+
+  // --- MENGGAMBAR VISUALISASI TABUNG ---
+  const canvas = document.getElementById('tubeCanvas');
+  const ctx = canvas.getContext('2d');
+
+  function drawTube() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    const tubeX = 85;
+    const tubeW = 100;
+    const tubeTop = 45;
+    const tubeBottom = 375;
+    const tubeH = tubeBottom - tubeTop;
+
+    // 1. Sensor Ultrasonik di Atas
+    ctx.fillStyle = '#334155';
+    ctx.fillRect(tubeX + 15, 12, 70, 22);
+    ctx.fillStyle = '#94a3b8';
+    ctx.beginPath();
+    ctx.arc(tubeX + 33, 23, 7, 0, Math.PI * 2);
+    ctx.arc(tubeX + 67, 23, 7, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '10px sans-serif';
+    ctx.fillText('HC-SR04', tubeX + 29, 9);
+
+    // Gelombang Ultrasonik Animasi
+    pulseOffset = (pulseOffset + 1.5) % 25;
+    const ballPixelY = tubeBottom - (pos / TUBE_HEIGHT) * tubeH;
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.35)';
+    ctx.lineWidth = 1.5;
+    for (let y = tubeTop + pulseOffset; y < ballPixelY - 18; y += 25) {
+      ctx.beginPath();
+      ctx.moveTo(tubeX + 35, y);
+      ctx.lineTo(tubeX + 65, y);
+      ctx.stroke();
+    }
+
+    // 2. Dinding Tabung Mika 50cm
+    ctx.strokeStyle = '#64748b';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(tubeX, tubeTop, tubeW, tubeH);
+
+    // Skala Penggaris (0 - 50 cm)
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '11px monospace';
+    for (let cm = 0; cm <= 50; cm += 5) {
+      const y = tubeBottom - (cm / TUBE_HEIGHT) * tubeH;
+      ctx.beginPath();
+      ctx.moveTo(tubeX - 8, y);
+      ctx.lineTo(tubeX, y);
+      ctx.strokeStyle = '#64748b';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      ctx.fillText(cm + ' cm', 28, y + 4);
+    }
+
+    // 3. Garis Setpoint Merah (Jika Closed-Loop)
+    if (!isOpenLoop) {
+      const spY = tubeBottom - (setpoint / TUBE_HEIGHT) * tubeH;
+      ctx.strokeStyle = '#ef4444';
+      ctx.setLineDash([6, 4]);
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(tubeX - 10, spY);
+      ctx.lineTo(tubeX + tubeW + 10, spY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#ef4444';
+      ctx.fillText('SP ' + setpoint.toFixed(1), tubeX + tubeW + 14, spY + 4);
+    }
+
+    // 4. Aliran Udara dari Blower
+    const intensity = pwmOut / 255;
+    if (intensity > 0.05) {
+      ctx.strokeStyle = `rgba(34, 197, 94, ${intensity * 0.5})`;
+      ctx.lineWidth = 2;
+      for (let i = 0; i < 4; i++) {
+        const lineX = tubeX + 20 + i * 20;
+        const offset = ((simTime * 180 * intensity) + i * 30) % (tubeH - 20);
+        ctx.beginPath();
+        ctx.moveTo(lineX, tubeBottom - offset);
+        ctx.lineTo(lineX, tubeBottom - offset - 18);
+        ctx.stroke();
+      }
+    }
+
+    // 5. Bola Pingpong
+    const ballRadius = 14;
+    const drawY = Math.min(tubeBottom - ballRadius, Math.max(tubeTop + ballRadius, ballPixelY));
+    const grad = ctx.createRadialGradient(tubeX + 45, drawY - 4, 3, tubeX + 50, drawY, ballRadius);
+    grad.addColorStop(0, '#fef08a');
+    grad.addColorStop(1, '#f59e0b');
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(tubeX + tubeW / 2, drawY, ballRadius, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 6. Kipas Blower Keong 12V di Bawah
+    ctx.fillStyle = '#1e293b';
+    ctx.strokeStyle = '#475569';
+    ctx.lineWidth = 2;
+    ctx.fillRect(tubeX + 10, tubeBottom + 4, 80, 48);
+    ctx.strokeRect(tubeX + 10, tubeBottom + 4, 80, 48);
+
+    fanAngle += (pwmOut / 255) * 0.6;
+    ctx.save();
+    ctx.translate(tubeX + 50, tubeBottom + 28);
+    ctx.rotate(fanAngle);
+    ctx.fillStyle = '#38bdf8';
+    for (let b = 0; b < 4; b++) {
+      ctx.rotate(Math.PI / 2);
+      ctx.fillRect(-3, -16, 6, 32);
+    }
+    ctx.restore();
+  }
+
+  // --- INTERAKSI UI & DRAG SETPOINT ---
+  function updateSlidersUI() {
+    document.getElementById('valSp').textContent = setpoint.toFixed(1) + ' cm';
+    document.getElementById('valKp').textContent = kp.toFixed(2);
+    document.getElementById('valKi').textContent = ki.toFixed(2);
+    document.getElementById('valKd').textContent = kd.toFixed(2);
+    document.getElementById('slSp').value = setpoint;
+    document.getElementById('slKp').value = kp;
+    document.getElementById('slKi').value = ki;
+    document.getElementById('slKd').value = kd;
+  }
+
+  function applyPreset(p, i, d) {
+    kp = p; ki = i; kd = d;
+    integral = 0;
+    updateSlidersUI();
+    startStepMeasurement(setpoint);
+  }
+
+  function setDuty(d) {
+    manualDuty = d;
+    document.getElementById('slDuty').value = d;
+    document.getElementById('valDuty').textContent = d + '%';
+  }
+
+  document.getElementById('slSp').oninput = e => {
+    setpoint = parseFloat(e.target.value);
+    updateSlidersUI();
+    startStepMeasurement(setpoint);
+  };
+  document.getElementById('slKp').oninput = e => { kp = parseFloat(e.target.value); updateSlidersUI(); };
+  document.getElementById('slKi').oninput = e => { ki = parseFloat(e.target.value); updateSlidersUI(); };
+  document.getElementById('slKd').oninput = e => { kd = parseFloat(e.target.value); updateSlidersUI(); };
+  document.getElementById('slDuty').oninput = e => { setDuty(parseInt(e.target.value)); };
+
+  // Drag Setpoint langsung di Canvas
+  let draggingSp = false;
+  function handleCanvasPointer(clientY) {
+    if (isOpenLoop) return;
+    const rect = canvas.getBoundingClientRect();
+    const y = clientY - rect.top;
+    const tubeTop = 45, tubeBottom = 375;
+    let newSp = ((tubeBottom - y) / (tubeBottom - tubeTop)) * TUBE_HEIGHT;
+    newSp = Math.max(5, Math.min(45, Math.round(newSp * 2) / 2));
+    if (newSp !== setpoint) {
+      setpoint = newSp;
+      updateSlidersUI();
+      startStepMeasurement(setpoint);
+    }
+  }
+  canvas.addEventListener('mousedown', e => { draggingSp = true; handleCanvasPointer(e.clientY); });
+  window.addEventListener('mousemove', e => { if (draggingSp) handleCanvasPointer(e.clientY); });
+  window.addEventListener('mouseup', () => { draggingSp = false; });
+
+  // Tombol Kontrol
+  document.getElementById('modeClosed').onclick = () => {
+    isOpenLoop = false;
+    document.getElementById('modeClosed').classList.add('active');
+    document.getElementById('modeOpen').classList.remove('active');
+    document.getElementById('closedControls').style.display = 'block';
+    document.getElementById('openControls').style.display = 'none';
+    startStepMeasurement(setpoint);
+  };
+
+  document.getElementById('modeOpen').onclick = () => {
+    isOpenLoop = true;
+    document.getElementById('modeOpen').classList.add('active');
+    document.getElementById('modeClosed').classList.remove('active');
+    document.getElementById('openControls').style.display = 'block';
+    document.getElementById('closedControls').style.display = 'none';
+  };
+
+  document.getElementById('btnPause').onclick = function() {
+    paused = !paused;
+    this.textContent = paused ? 'Lanjut' : 'Jeda';
+  };
+
+  document.getElementById('btnReset').onclick = () => {
+    pos = 0; vel = 0; integral = 0; prevError = 0;
+    startStepMeasurement(setpoint);
+  };
+
+  document.getElementById('btnDisturb').onclick = () => {
+    disturbanceVel = -650;
+  };
+
+  document.getElementById('btnExport').onclick = () => {
+    const blob = new Blob([csvLogs.join('\n')], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `data_simulasi_pid_kelompok4_${Date.now()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  startStepMeasurement(setpoint);
+  requestAnimationFrame(stepSimulation);
+</script>
+</body>
+</html>
